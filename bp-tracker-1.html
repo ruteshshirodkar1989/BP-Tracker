@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pulse Log — Blood Pressure Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#FAF9F6;
+    --ink:#1C1F26;
+    --ink-soft:#5B6270;
+    --line:#E3E1DA;
+    --card:#FFFFFF;
+    --normal:#4A7C59;
+    --elevated:#D4922A;
+    --stage1:#C1662E;
+    --stage2:#B8402E;
+    --crisis:#7A1F2B;
+    --crisis-bg:#FBEAEA;
+    --accent:#5B4636;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--paper);
+    color:var(--ink);
+    font-family:'Inter',sans-serif;
+    padding-bottom:60px;
+  }
+  header{
+    padding:36px 24px 20px;
+    border-bottom:1px solid var(--line);
+    background:var(--paper);
+    position:sticky; top:0; z-index:5;
+  }
+  header h1{
+    font-family:'Fraunces',serif;
+    font-weight:600;
+    font-size:28px;
+    margin:0 0 4px;
+    letter-spacing:-0.01em;
+  }
+  header p{
+    margin:0;
+    color:var(--ink-soft);
+    font-size:13px;
+  }
+  .wrap{max-width:720px; margin:0 auto; padding:0 20px;}
+  .section-label{
+    font-family:'JetBrains Mono', monospace;
+    font-size:11px;
+    letter-spacing:0.08em;
+    text-transform:uppercase;
+    color:var(--ink-soft);
+    margin:32px 0 12px;
+  }
+  .card{
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:10px;
+    padding:20px;
+    margin-bottom:16px;
+  }
+  /* --- Rhythm strip (signature element) --- */
+  .rhythm-strip{
+    display:flex;
+    gap:6px;
+    overflow-x:auto;
+    padding-bottom:6px;
+  }
+  .rhythm-day{
+    flex:0 0 auto;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:6px;
+    min-width:38px;
+  }
+  .rhythm-date{
+    font-family:'JetBrains Mono',monospace;
+    font-size:9px;
+    color:var(--ink-soft);
+    writing-mode:vertical-rl;
+    text-orientation:mixed;
+    height:34px;
+  }
+  .rhythm-dot{
+    width:14px; height:14px; border-radius:50%;
+    border:1.5px solid var(--card);
+    box-shadow:0 0 0 1px var(--line);
+    position:relative;
+  }
+  .rhythm-dot.vertigo::after{
+    content:'';
+    position:absolute; inset:-3px;
+    border-radius:50%;
+    border:1.5px solid var(--stage2);
+  }
+  .rhythm-dot.empty{background:var(--line); box-shadow:none;}
+  .rhythm-legend{
+    display:flex; gap:16px; flex-wrap:wrap;
+    font-size:11px; color:var(--ink-soft); margin-top:14px;
+  }
+  .rhythm-legend span{display:flex; align-items:center; gap:5px;}
+  .legend-dot{width:9px; height:9px; border-radius:50%; display:inline-block;}
+
+  /* --- KPI row --- */
+  .kpi-row{display:flex; gap:12px; flex-wrap:wrap;}
+  .kpi{
+    flex:1; min-width:140px;
+    background:var(--card); border:1px solid var(--line); border-radius:10px;
+    padding:16px 18px;
+  }
+  .kpi .label{font-size:11px; color:var(--ink-soft); text-transform:uppercase; letter-spacing:.06em; font-family:'JetBrains Mono',monospace;}
+  .kpi .value{font-family:'JetBrains Mono',monospace; font-size:26px; font-weight:700; margin-top:4px;}
+  .kpi .sub{font-size:11px; color:var(--ink-soft); margin-top:2px;}
+
+  /* --- Form --- */
+  form{display:flex; flex-direction:column; gap:14px;}
+  .row{display:flex; gap:12px; flex-wrap:wrap;}
+  .field{display:flex; flex-direction:column; gap:5px; flex:1; min-width:120px;}
+  label{font-size:12px; color:var(--ink-soft); font-weight:500;}
+  input, select, textarea{
+    font-family:'Inter',sans-serif;
+    font-size:14px;
+    padding:10px 12px;
+    border:1px solid var(--line);
+    border-radius:7px;
+    background:var(--paper);
+    color:var(--ink);
+  }
+  input:focus, select:focus, textarea:focus{outline:2px solid var(--accent); outline-offset:1px;}
+  .bp-inputs{display:flex; align-items:center; gap:8px;}
+  .bp-inputs input{width:70px; font-family:'JetBrains Mono',monospace; font-size:18px; text-align:center; font-weight:700;}
+  .bp-slash{font-size:20px; color:var(--ink-soft); font-family:'JetBrains Mono',monospace;}
+  .check-row{display:flex; align-items:center; gap:8px;}
+  .check-row input[type=checkbox]{width:18px; height:18px; accent-color:var(--stage2);}
+  .check-row label{font-size:14px; color:var(--ink); font-weight:500;}
+  textarea{resize:vertical; min-height:44px;}
+  button{
+    font-family:'Inter',sans-serif;
+    font-weight:600; font-size:14px;
+    padding:12px 18px;
+    border:none; border-radius:7px;
+    background:var(--ink); color:var(--paper);
+    cursor:pointer;
+  }
+  button:hover{background:var(--accent);}
+
+  /* --- Time-of-day summary cards --- */
+  .tod-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px;}
+  .tod-card{
+    background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px;
+    border-top:3px solid var(--line);
+  }
+  .tod-card .tod-name{font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-soft); font-family:'JetBrains Mono',monospace;}
+  .tod-card .tod-value{font-family:'JetBrains Mono',monospace; font-size:22px; font-weight:700; margin-top:6px;}
+  .tod-card .tod-n{font-size:11px; color:var(--ink-soft); margin-top:2px;}
+
+  /* --- Zone badge --- */
+  .zone-badge{
+    display:inline-block; padding:2px 9px; border-radius:20px;
+    font-size:11px; font-weight:600; font-family:'JetBrains Mono',monospace;
+    color:#fff;
+  }
+
+  /* --- History table --- */
+  .entry{
+    display:flex; justify-content:space-between; align-items:center;
+    padding:12px 0; border-bottom:1px solid var(--line); gap:10px;
+  }
+  .entry:last-child{border-bottom:none;}
+  .entry-left{display:flex; flex-direction:column; gap:2px;}
+  .entry-bp{font-family:'JetBrains Mono',monospace; font-weight:700; font-size:17px;}
+  .entry-meta{font-size:11px; color:var(--ink-soft);}
+  .entry-symptoms{font-size:12px; color:var(--ink-soft); margin-top:2px; font-style:italic;}
+  .entry-right{display:flex; align-items:center; gap:10px;}
+  .del-btn{
+    background:none; border:1px solid var(--line); color:var(--ink-soft);
+    border-radius:6px; padding:6px 10px; font-size:12px; font-weight:500;
+  }
+  .del-btn:hover{background:var(--crisis-bg); color:var(--crisis); border-color:var(--crisis);}
+  .vertigo-flag{
+    font-size:10px; color:var(--stage2); font-weight:700;
+    border:1px solid var(--stage2); border-radius:20px; padding:1px 7px;
+  }
+  .empty-state{text-align:center; padding:30px 10px; color:var(--ink-soft); font-size:13px;}
+  canvas{max-height:260px;}
+  .chart-wrap{position:relative; height:260px;}
+  select#todFilter{margin-left:auto; max-width:160px;}
+  .hist-header{display:flex; align-items:center; gap:10px; flex-wrap:wrap;}
+
+  /* --- Sync UI --- */
+  .header-row{display:flex; justify-content:space-between; align-items:flex-start; gap:12px;}
+  .sync-btn{
+    display:flex; align-items:center; gap:7px;
+    background:var(--card); color:var(--ink); border:1px solid var(--line);
+    font-size:13px; font-weight:500; padding:9px 14px; border-radius:20px;
+    white-space:nowrap;
+  }
+  .sync-btn:hover{background:var(--paper); border-color:var(--ink-soft);}
+  .sync-dot{width:8px; height:8px; border-radius:50%; background:#B0AEA6; display:inline-block;}
+  .sync-dot.ok{background:var(--normal);}
+  .sync-dot.saving{background:var(--elevated);}
+  .sync-dot.err{background:var(--stage2);}
+  .modal-overlay{
+    display:none; position:fixed; inset:0; background:rgba(28,31,38,0.45);
+    align-items:center; justify-content:center; z-index:50; padding:20px;
+  }
+  .modal-overlay.open{display:flex;}
+  .modal{
+    background:var(--card); border-radius:12px; padding:24px; max-width:420px; width:100%;
+    display:flex; flex-direction:column; gap:14px;
+  }
+  .modal h3{margin:0; font-family:'Fraunces',serif; font-size:20px;}
+  .modal-sub{margin:0; font-size:12px; color:var(--ink-soft);}
+  .modal-actions{display:flex; gap:10px; flex-wrap:wrap;}
+  .secondary-btn{
+    flex:1; background:var(--paper); color:var(--ink); border:1px solid var(--line);
+    font-weight:500; font-size:13px; padding:10px 12px; border-radius:7px;
+  }
+  .secondary-btn:hover{background:var(--line);}
+  .sync-msg{font-size:12px; color:var(--ink-soft); min-height:16px;}
+  .close-btn{
+    background:none; border:none; color:var(--ink-soft); font-size:12px;
+    text-decoration:underline; padding:0; align-self:flex-start;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap header-row">
+    <div>
+      <h1>Pulse Log</h1>
+      <p>Daily blood pressure tracking · morning / post-lunch / post-dinner rhythm</p>
+    </div>
+    <button id="syncBtn" class="sync-btn"><span id="syncDot" class="sync-dot"></span> Sync</button>
+  </div>
+</header>
+
+<div id="syncModal" class="modal-overlay">
+  <div class="modal">
+    <h3>Supabase sync</h3>
+    <p class="modal-sub">Enter your project URL and anon key once. Readings auto-push after that.</p>
+    <div class="field">
+      <label for="supaUrl">Project URL</label>
+      <input type="text" id="supaUrl" placeholder="https://xxxx.supabase.co">
+    </div>
+    <div class="field">
+      <label for="supaKey">Anon public key</label>
+      <input type="text" id="supaKey" placeholder="eyJhbGciOi...">
+    </div>
+    <div class="modal-actions">
+      <button id="pullBtn" class="secondary-btn">Pull from cloud</button>
+      <button id="pushBtn" class="secondary-btn">Save &amp; push data</button>
+    </div>
+    <div id="syncMsg" class="sync-msg"></div>
+    <button id="closeModal" class="close-btn">Close</button>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <div class="section-label">This week's rhythm</div>
+  <div class="card">
+    <div class="rhythm-strip" id="rhythmStrip"></div>
+    <div class="rhythm-legend">
+      <span><span class="legend-dot" style="background:var(--normal)"></span>Normal</span>
+      <span><span class="legend-dot" style="background:var(--elevated)"></span>Elevated</span>
+      <span><span class="legend-dot" style="background:var(--stage1)"></span>Stage 1</span>
+      <span><span class="legend-dot" style="background:var(--stage2)"></span>Stage 2</span>
+      <span><span class="legend-dot" style="background:var(--crisis)"></span>Crisis</span>
+      <span><span style="width:9px;height:9px;border-radius:50%;border:1.5px solid var(--stage2);display:inline-block;"></span>Vertigo reported</span>
+    </div>
+  </div>
+
+  <div class="section-label">Overview</div>
+  <div class="kpi-row" id="kpiRow"></div>
+
+  <div class="section-label">Log a reading</div>
+  <div class="card">
+    <form id="bpForm">
+      <div class="row">
+        <div class="field">
+          <label for="date">Date</label>
+          <input type="date" id="date" required>
+        </div>
+        <div class="field">
+          <label for="time">Time</label>
+          <input type="time" id="time" required>
+        </div>
+        <div class="field">
+          <label for="todType">Reading type</label>
+          <select id="todType">
+            <option value="Morning">Morning</option>
+            <option value="Post-Lunch">Post-Lunch</option>
+            <option value="Post-Dinner">Post-Dinner</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Blood pressure (mmHg)</label>
+        <div class="bp-inputs">
+          <input type="number" id="systolic" placeholder="120" min="50" max="260" required>
+          <span class="bp-slash">/</span>
+          <input type="number" id="diastolic" placeholder="80" min="30" max="180" required>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="field">
+          <label for="pulse">Pulse (optional, bpm)</label>
+          <input type="number" id="pulse" placeholder="72" min="30" max="220">
+        </div>
+      </div>
+
+      <div class="check-row">
+        <input type="checkbox" id="vertigo">
+        <label for="vertigo">Felt vertigo / dizziness during this reading</label>
+      </div>
+
+      <div class="field">
+        <label for="symptoms">Other symptoms (optional)</label>
+        <textarea id="symptoms" placeholder="e.g. headache, palpitations, fatigue"></textarea>
+      </div>
+
+      <button type="submit">Save reading</button>
+    </form>
+  </div>
+
+  <div class="section-label">Averages by time of day</div>
+  <div class="tod-grid" id="todGrid"></div>
+
+  <div class="section-label">Trend</div>
+  <div class="card">
+    <div class="chart-wrap"><canvas id="trendChart"></canvas></div>
+  </div>
+
+  <div class="section-label">
+    <div class="hist-header">
+      <span>History</span>
+      <select id="todFilter">
+        <option value="all">All readings</option>
+        <option value="Morning">Morning only</option>
+        <option value="Post-Lunch">Post-Lunch only</option>
+        <option value="Post-Dinner">Post-Dinner only</option>
+        <option value="Other">Other only</option>
+        <option value="vertigo">Vertigo only</option>
+      </select>
+    </div>
+  </div>
+  <div class="card" id="historyCard">
+    <div id="historyList"></div>
+  </div>
+
+</div>
+
+<script>
+const STORAGE_KEY = 'bp_readings';
+const CONFIG_KEY = 'bp_supabase_config';
+let readings = [];
+let trendChart = null;
+let supaConfig = null; // { url, key }
+let pushTimer = null;
+
+function setSyncDot(state){
+  // state: 'idle' | 'ok' | 'saving' | 'err'
+  const dot = document.getElementById('syncDot');
+  dot.className = 'sync-dot' + (state && state !== 'idle' ? ' ' + state : '');
+}
+
+async function loadSupaConfig(){
+  try{
+    const res = await window.storage.get(CONFIG_KEY, false);
+    supaConfig = res ? JSON.parse(res.value) : null;
+  }catch(e){
+    supaConfig = null;
+  }
+  if(supaConfig){
+    document.getElementById('supaUrl').value = supaConfig.url || '';
+    document.getElementById('supaKey').value = supaConfig.key || '';
+    setSyncDot('ok');
+  }else{
+    setSyncDot('idle');
+  }
+}
+
+async function saveSupaConfig(url, key){
+  supaConfig = { url: url.replace(/\/$/, ''), key };
+  await window.storage.set(CONFIG_KEY, JSON.stringify(supaConfig), false);
+}
+
+function scheduleAutoPush(){
+  if(!supaConfig) return;
+  clearTimeout(pushTimer);
+  setSyncDot('saving');
+  pushTimer = setTimeout(() => { pushAllToSupabase(true); }, 1500);
+}
+
+async function pushAllToSupabase(silent){
+  if(!supaConfig || !supaConfig.url || !supaConfig.key){
+    if(!silent) showSyncMsg('Enter your Project URL and anon key first.');
+    return;
+  }
+  setSyncDot('saving');
+  try{
+    const res = await fetch(`${supaConfig.url}/rest/v1/bp_readings`, {
+      method: 'POST',
+      headers: {
+        'apikey': supaConfig.key,
+        'Authorization': `Bearer ${supaConfig.key}`,
+        'Content-Type': 'application/json',
+        'Prefer': 'resolution=merge-duplicates'
+      },
+      body: JSON.stringify(readings)
+    });
+    if(!res.ok){
+      const txt = await res.text();
+      throw new Error(txt || res.statusText);
+    }
+    setSyncDot('ok');
+    if(!silent) showSyncMsg('Pushed ' + readings.length + ' readings to Supabase.');
+  }catch(e){
+    setSyncDot('err');
+    if(!silent) showSyncMsg('Push failed: ' + e.message);
+    console.error('Supabase push error', e);
+  }
+}
+
+async function pullFromSupabase(){
+  if(!supaConfig || !supaConfig.url || !supaConfig.key){
+    showSyncMsg('Enter your Project URL and anon key first.');
+    return;
+  }
+  setSyncDot('saving');
+  try{
+    const res = await fetch(`${supaConfig.url}/rest/v1/bp_readings?select=*&order=date.asc,time.asc`, {
+      headers: {
+        'apikey': supaConfig.key,
+        'Authorization': `Bearer ${supaConfig.key}`
+      }
+    });
+    if(!res.ok){
+      const txt = await res.text();
+      throw new Error(txt || res.statusText);
+    }
+    const data = await res.json();
+    readings = data.map(r => ({
+      id: r.id, date: r.date, time: r.time ? r.time.slice(0,5) : r.time,
+      tod: r.tod, systolic: r.systolic, diastolic: r.diastolic,
+      pulse: r.pulse, vertigo: r.vertigo, symptoms: r.symptoms || ''
+    }));
+    await saveReadings();
+    render();
+    setSyncDot('ok');
+    showSyncMsg('Pulled ' + readings.length + ' readings from Supabase.');
+  }catch(e){
+    setSyncDot('err');
+    showSyncMsg('Pull failed: ' + e.message);
+    console.error('Supabase pull error', e);
+  }
+}
+
+function showSyncMsg(msg){
+  document.getElementById('syncMsg').textContent = msg;
+}
+
+function zoneOf(sys, dia){
+  if(sys >= 180 || dia >= 120) return {label:'Crisis', color:'var(--crisis)', hex:'#7A1F2B'};
+  if(sys >= 140 || dia >= 90) return {label:'Stage 2', color:'var(--stage2)', hex:'#B8402E'};
+  if(sys >= 130 || dia >= 80) return {label:'Stage 1', color:'var(--stage1)', hex:'#C1662E'};
+  if(sys >= 120) return {label:'Elevated', color:'var(--elevated)', hex:'#D4922A'};
+  return {label:'Normal', color:'var(--normal)', hex:'#4A7C59'};
+}
+
+function suggestTod(timeStr){
+  if(!timeStr) return 'Other';
+  const h = parseInt(timeStr.split(':')[0], 10);
+  if(h >= 4 && h < 11) return 'Morning';
+  if(h >= 11 && h < 16) return 'Post-Lunch';
+  if(h >= 16 && h < 23) return 'Post-Dinner';
+  return 'Other';
+}
+
+async function loadReadings(){
+  try{
+    const res = await window.storage.get(STORAGE_KEY, false);
+    readings = res ? JSON.parse(res.value) : [];
+  }catch(e){
+    readings = [];
+  }
+}
+
+async function saveReadings(){
+  try{
+    await window.storage.set(STORAGE_KEY, JSON.stringify(readings), false);
+  }catch(e){
+    console.error('Storage error', e);
+  }
+}
+
+function fmtDate(d){
+  const dt = new Date(d + 'T00:00:00');
+  return dt.toLocaleDateString('en-GB', {day:'2-digit', month:'short'});
+}
+
+function render(){
+  renderRhythmStrip();
+  renderKpis();
+  renderTodGrid();
+  renderChart();
+  renderHistory();
+}
+
+function renderRhythmStrip(){
+  const strip = document.getElementById('rhythmStrip');
+  const days = [];
+  const today = new Date();
+  for(let i = 13; i >= 0; i--){
+    const d = new Date(today);
+    d.setDate(d.getDate() - i);
+    days.push(d.toISOString().slice(0,10));
+  }
+  strip.innerHTML = days.map(day => {
+    const dayReadings = readings.filter(r => r.date === day);
+    const slots = ['Morning','Post-Lunch','Post-Dinner'];
+    const dots = slots.map(slot => {
+      const r = dayReadings.find(x => x.tod === slot);
+      if(!r) return `<div class="rhythm-dot empty" title="${slot}: no reading"></div>`;
+      const z = zoneOf(r.systolic, r.diastolic);
+      const vClass = r.vertigo ? 'vertigo' : '';
+      return `<div class="rhythm-dot ${vClass}" style="background:${z.hex}" title="${slot}: ${r.systolic}/${r.diastolic} (${z.label})${r.vertigo ? ' · vertigo' : ''}"></div>`;
+    }).join('');
+    return `<div class="rhythm-day"><div class="rhythm-date">${fmtDate(day)}</div>${dots}</div>`;
+  }).join('');
+}
+
+function avg(arr){ return arr.length ? arr.reduce((a,b)=>a+b,0)/arr.length : null; }
+
+function renderKpis(){
+  const kpiRow = document.getElementById('kpiRow');
+  if(readings.length === 0){
+    kpiRow.innerHTML = `<div class="kpi"><div class="label">No data yet</div><div class="sub">Log your first reading below</div></div>`;
+    return;
+  }
+  const sorted = [...readings].sort((a,b)=> (b.date+b.time).localeCompare(a.date+a.time));
+  const latest = sorted[0];
+  const last7 = sorted.filter(r => {
+    const d = new Date(r.date + 'T00:00:00');
+    const diff = (new Date() - d) / 86400000;
+    return diff <= 7;
+  });
+  const zLatest = zoneOf(latest.systolic, latest.diastolic);
+  const avgSys7 = avg(last7.map(r=>r.systolic));
+  const avgDia7 = avg(last7.map(r=>r.diastolic));
+  const vertigoCount = last7.filter(r=>r.vertigo).length;
+
+  kpiRow.innerHTML = `
+    <div class="kpi">
+      <div class="label">Latest reading</div>
+      <div class="value">${latest.systolic}/${latest.diastolic}</div>
+      <div class="sub"><span class="zone-badge" style="background:${zLatest.hex}">${zLatest.label}</span> · ${fmtDate(latest.date)}</div>
+    </div>
+    <div class="kpi">
+      <div class="label">7-day average</div>
+      <div class="value">${avgSys7 ? avgSys7.toFixed(0) : '—'}/${avgDia7 ? avgDia7.toFixed(0) : '—'}</div>
+      <div class="sub">${last7.length} reading${last7.length===1?'':'s'} this week</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Vertigo (7d)</div>
+      <div class="value">${vertigoCount}</div>
+      <div class="sub">of ${last7.length} readings</div>
+    </div>
+  `;
+}
+
+function renderTodGrid(){
+  const grid = document.getElementById('todGrid');
+  const slots = ['Morning','Post-Lunch','Post-Dinner'];
+  const colors = {'Morning':'var(--normal)','Post-Lunch':'var(--elevated)','Post-Dinner':'var(--accent)'};
+  grid.innerHTML = slots.map(slot => {
+    const rs = readings.filter(r => r.tod === slot);
+    const avgSys = avg(rs.map(r=>r.systolic));
+    const avgDia = avg(rs.map(r=>r.diastolic));
+    return `<div class="tod-card" style="border-top-color:${colors[slot]}">
+      <div class="tod-name">${slot}</div>
+      <div class="tod-value">${avgSys ? avgSys.toFixed(0)+'/'+avgDia.toFixed(0) : '—'}</div>
+      <div class="tod-n">${rs.length} reading${rs.length===1?'':'s'}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderChart(){
+  const sorted = [...readings].sort((a,b)=> (a.date+a.time).localeCompare(b.date+b.time));
+  const labels = sorted.map(r => fmtDate(r.date) + ' ' + r.time);
+  const sysData = sorted.map(r => r.systolic);
+  const diaData = sorted.map(r => r.diastolic);
+
+  const ctx = document.getElementById('trendChart').getContext('2d');
+  if(trendChart) trendChart.destroy();
+  trendChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Systolic',
+          data: sysData,
+          borderColor: '#B8402E',
+          backgroundColor: 'rgba(184,64,46,0.08)',
+          tension: 0.3,
+          pointRadius: 3,
+          fill: false
+        },
+        {
+          label: 'Diastolic',
+          data: diaData,
+          borderColor: '#5B4636',
+          backgroundColor: 'rgba(91,70,54,0.08)',
+          tension: 0.3,
+          pointRadius: 3,
+          fill: false
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { position: 'top', labels: { font: { family: 'Inter' } } } },
+      scales: {
+        x: { ticks: { font: { size: 10 }, maxRotation: 60, minRotation: 60 } },
+        y: { title: { display: true, text: 'mmHg' } }
+      }
+    }
+  });
+}
+
+function renderHistory(){
+  const list = document.getElementById('historyList');
+  const filter = document.getElementById('todFilter').value;
+  let filtered = [...readings];
+  if(filter === 'vertigo') filtered = filtered.filter(r => r.vertigo);
+  else if(filter !== 'all') filtered = filtered.filter(r => r.tod === filter);
+
+  filtered.sort((a,b) => (b.date+b.time).localeCompare(a.date+a.time));
+
+  if(filtered.length === 0){
+    list.innerHTML = `<div class="empty-state">No readings to show yet. Log one above to get started.</div>`;
+    return;
+  }
+
+  list.innerHTML = filtered.map(r => {
+    const z = zoneOf(r.systolic, r.diastolic);
+    return `<div class="entry">
+      <div class="entry-left">
+        <div class="entry-bp">${r.systolic}/${r.diastolic} <span class="zone-badge" style="background:${z.hex}">${z.label}</span> ${r.vertigo ? '<span class="vertigo-flag">VERTIGO</span>' : ''}</div>
+        <div class="entry-meta">${fmtDate(r.date)} · ${r.time} · ${r.tod}${r.pulse ? ' · ' + r.pulse + ' bpm' : ''}</div>
+        ${r.symptoms ? `<div class="entry-symptoms">${escapeHtml(r.symptoms)}</div>` : ''}
+      </div>
+      <div class="entry-right">
+        <button class="del-btn" onclick="deleteReading('${r.id}')">Delete</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function escapeHtml(str){
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+async function deleteReading(id){
+  readings = readings.filter(r => r.id !== id);
+  await saveReadings();
+  render();
+  scheduleAutoPush();
+}
+
+document.getElementById('todFilter').addEventListener('change', renderHistory);
+
+document.getElementById('syncBtn').addEventListener('click', () => {
+  document.getElementById('syncModal').classList.add('open');
+  showSyncMsg('');
+});
+document.getElementById('closeModal').addEventListener('click', () => {
+  document.getElementById('syncModal').classList.remove('open');
+});
+document.getElementById('syncModal').addEventListener('click', (e) => {
+  if(e.target.id === 'syncModal') document.getElementById('syncModal').classList.remove('open');
+});
+document.getElementById('pushBtn').addEventListener('click', async () => {
+  const url = document.getElementById('supaUrl').value.trim();
+  const key = document.getElementById('supaKey').value.trim();
+  if(!url || !key){ showSyncMsg('Please enter both the Project URL and anon key.'); return; }
+  await saveSupaConfig(url, key);
+  await pushAllToSupabase(false);
+});
+document.getElementById('pullBtn').addEventListener('click', async () => {
+  const url = document.getElementById('supaUrl').value.trim();
+  const key = document.getElementById('supaKey').value.trim();
+  if(!url || !key){ showSyncMsg('Please enter both the Project URL and anon key.'); return; }
+  await saveSupaConfig(url, key);
+  await pullFromSupabase();
+});
+
+document.getElementById('time').addEventListener('change', (e) => {
+  document.getElementById('todType').value = suggestTod(e.target.value);
+});
+
+document.getElementById('bpForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const entry = {
+    id: 'r_' + Date.now() + '_' + Math.random().toString(36).slice(2,7),
+    date: document.getElementById('date').value,
+    time: document.getElementById('time').value,
+    tod: document.getElementById('todType').value,
+    systolic: parseInt(document.getElementById('systolic').value, 10),
+    diastolic: parseInt(document.getElementById('diastolic').value, 10),
+    pulse: document.getElementById('pulse').value ? parseInt(document.getElementById('pulse').value, 10) : null,
+    vertigo: document.getElementById('vertigo').checked,
+    symptoms: document.getElementById('symptoms').value.trim()
+  };
+  readings.push(entry);
+  await saveReadings();
+  render();
+  scheduleAutoPush();
+
+  // reset form but keep date as today and default time blank
+  document.getElementById('bpForm').reset();
+  document.getElementById('date').value = new Date().toISOString().slice(0,10);
+});
+
+// init defaults
+document.getElementById('date').value = new Date().toISOString().slice(0,10);
+const now = new Date();
+document.getElementById('time').value = now.toTimeString().slice(0,5);
+document.getElementById('todType').value = suggestTod(document.getElementById('time').value);
+
+(async function init(){
+  await loadReadings();
+  await loadSupaConfig();
+  render();
+})();
+</script>
+</body>
+</html>
